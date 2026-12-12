@@ -12,7 +12,7 @@ def index():
     return jsonify(
         service="demo-app",
         version=APP_VERSION,
-        message="New release for rollback exercise"
+        message="Release 1.0.1"
     )
 
 
