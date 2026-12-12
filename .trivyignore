@@ -1,0 +1,2 @@
+# Trivy reports outdated setuptools metadata; installed version is 84.2.1. Review after Trivy fixes metadata detection.
+CVE-2025-47273
