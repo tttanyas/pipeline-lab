@@ -3,6 +3,8 @@ name: ci
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
 
 permissions:
   contents: read
@@ -35,23 +37,47 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Set APP_VERSION
+        id: app-version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            APP_VERSION="${REF_NAME#v}"
+          else
+            APP_VERSION="$COMMIT_SHA"
+          fi
+          echo "value=$APP_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/tttanyas/pipeline-lab
+          flavor: |
+            latest=false
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
       - name: Build image
         uses: docker/build-push-action@v6
         with:
           context: app
           load: true
           build-args: |
-            APP_VERSION=${{ github.sha }}
-          tags: |
-            ghcr.io/tttanyas/pipeline-lab:${{ github.sha }}
-            ghcr.io/tttanyas/pipeline-lab:latest
+            APP_VERSION=${{ steps.app-version.outputs.value }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ghcr.io/tttanyas/pipeline-lab:${{ github.sha }}
+          image-ref: ghcr.io/tttanyas/pipeline-lab:sha-${{ github.sha }}
           severity: CRITICAL
           exit-code: "1"
 
@@ -63,6 +89,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          docker push ghcr.io/tttanyas/pipeline-lab:${{ github.sha }}
-          docker push ghcr.io/tttanyas/pipeline-lab:latest
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then
+              docker push "$tag"
+            fi
+          done <<< "$IMAGE_TAGS"
